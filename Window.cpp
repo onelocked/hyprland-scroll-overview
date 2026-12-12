@@ -446,7 +446,7 @@ static SOverviewWindowMetrics getOverviewWindowMetrics(PHLMONITOR monitor, const
 
     metrics.pxScale                 = monitor->m_scale * renderScale;
     metrics.borderSize              = window->presentation().borderSize();
-    metrics.borderPx                = sc<int>(std::round(metrics.borderSize * monitor->m_scale));
+    metrics.borderPx                = sc<int>(std::round(metrics.borderSize * metrics.pxScale));
     metrics.borderPxScaled          = metrics.borderSize * metrics.pxScale;
     metrics.roundingBase            = window->presentation().rounding();
     metrics.roundingPower           = window->presentation().roundingPower();
@@ -683,7 +683,9 @@ static void renderOverviewWindowBorder(PHLMONITOR monitor, const PHLWINDOW& wind
     data.outerRound    = metrics.outerRoundPx;
     data.roundingPower = metrics.roundingPower;
     data.a             = metrics.targetOpacity;
-    data.borderSize    = metrics.borderSize;
+    // renderBorder scales borderSize by the monitor scale (and any renderModif scale, identity here),
+    // so pass the render-scaled logical size or the border keeps its desktop thickness in the overview.
+    data.borderSize    = std::max(1, sc<int>(std::round(metrics.borderSize * metrics.renderScale)));
     if (GRADIENT.transitioning) {
         data.hasGrad2 = true;
         data.grad1    = GRADIENT.previous;
