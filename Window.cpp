@@ -10,7 +10,7 @@
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
-#include <hyprland/src/managers/SeatManager.hpp>
+#include <hyprland/src/seat/SeatManager.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/Group.hpp>
@@ -32,7 +32,7 @@
 #include <hyprland/src/render/decorations/CHyprDropShadowDecoration.hpp>
 #include <hyprland/src/render/decorations/DecorationPositioner.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/render/decorations/CHyprBorderDecoration.hpp>
 #include <hyprutils/utils/ScopeGuard.hpp>
 #undef protected
@@ -264,7 +264,7 @@ static void roundStandaloneWindowPassElements(const PHLWINDOW& window, PHLMONITO
     if (!rounding.isRounded())
         return;
 
-    auto& passElements = Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).m_passElements;
+    auto& passElements = Render::IHyprRenderer::currentPass(Render::renderer()->context()).m_passElements;
     for (size_t i = firstElement; i < passElements.size(); ++i) {
         const auto& passElement = passElements[i];
         if (!passElement.element)
@@ -285,11 +285,11 @@ static bool isOverviewHyprbarDecoration(IHyprWindowDecoration* decoration) {
 }
 
 static SHyprbarGlobalStateMirror* getOverviewHyprbarGlobalState() {
-    if (!g_pPluginSystem)
+    if (!Plugins::system())
         return nullptr;
 
     HANDLE hyprbarsHandle = nullptr;
-    for (const auto* plugin : g_pPluginSystem->getAllPlugins()) {
+    for (const auto* plugin : Plugins::system()->getAllPlugins()) {
         if (!plugin)
             continue;
         if (plugin->m_name == "hyprbars" || plugin->m_path.contains("hyprbars")) {
@@ -353,7 +353,7 @@ static void blockOverviewWindowBlurOptimization(const PHLWINDOW& window, size_t 
     if (!window)
         return;
 
-    auto& passElements = Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).m_passElements;
+    auto& passElements = Render::IHyprRenderer::currentPass(Render::renderer()->context()).m_passElements;
     for (size_t i = firstElement; i < passElements.size(); ++i) {
         const auto& passElement = passElements[i];
         if (!passElement.element)
@@ -377,7 +377,7 @@ static void scaleOverviewChildSurfaceGeometry(const PHLWINDOW& window, const Vec
         return;
 
     const Vector2D SURFACESCALE = targetSize / REPORTEDSIZE;
-    auto&          passElements = Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).m_passElements;
+    auto&          passElements = Render::IHyprRenderer::currentPass(Render::renderer()->context()).m_passElements;
 
     for (size_t i = firstElement; i < passElements.size(); ++i) {
         const auto& passElement = passElements[i];
@@ -420,7 +420,7 @@ static void raiseWindowPopups(const PHLWINDOW& window, size_t firstElement) {
     if (!window)
         return;
 
-    auto& passElements = Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).m_passElements;
+    auto& passElements = Render::IHyprRenderer::currentPass(Render::renderer()->context()).m_passElements;
     if (firstElement >= passElements.size())
         return;
 
@@ -528,7 +528,7 @@ static void renderOverviewHyprbarDecoration(SOverviewCustomDecorationRenderState
     const auto     WORKSPACE               = window->m_workspace;
     const bool     OVERRIDEWORKSPACEOFFSET = WORKSPACE && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED);
     const Vector2D previousWorkspaceOffset = OVERRIDEWORKSPACEOFFSET ? WORKSPACE->m_renderOffset->value() : Vector2D{};
-    const auto     previousReplyData       = g_pDecorationPositioner->getDataFor(decoration, window);
+    const auto     previousReplyData       = Render::decorationPositioner()->getDataFor(decoration, window);
     const auto     previousReply           = previousReplyData ? previousReplyData->lastReply : SDecorationPositioningReply{};
     const auto     previousRounding        = window->m_ruleApplicator->rounding();
     const auto     previousBorderSize      = window->m_ruleApplicator->borderSize();
@@ -574,7 +574,7 @@ static void renderOverviewHyprbarDecoration(SOverviewCustomDecorationRenderState
         previousReplyData->lastReply = *REPLY;
     decoration->onPositioningReply(*REPLY);
 
-    decoration->draw(g_pHyprRenderer->context(), monitor, PARTOFWINDOW ? 1.F : metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
+    decoration->draw(Render::renderer()->context(), monitor, PARTOFWINDOW ? 1.F : metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
 
     state.queuedAny = true;
     state.restoreFns.emplace_back([window, decoration, WORKSPACE, OVERRIDEWORKSPACEOFFSET, previousWindowPos, previousWindowSize, previousWorkspaceOffset, previousReply,
@@ -646,7 +646,7 @@ static void renderOverviewWindowShadow(PHLMONITOR monitor, const PHLWINDOW& wind
     if (std::ranges::none_of(shadowColor.m_colors, [](const CHyprColor& color) { return color.a > 0.F; }))
         return;
 
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<COverviewShadowPassElement>(COverviewShadowPassElement::SData{
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<COverviewShadowPassElement>(COverviewShadowPassElement::SData{
         .monitor       = monitor,
         .fullBox       = shadowBox,
         .cutoutBox     = cutoutBox.round(),
@@ -693,7 +693,7 @@ static void renderOverviewWindowBorder(PHLMONITOR monitor, const PHLWINDOW& wind
         data.lerp     = GRADIENT.progress;
     } else
         data.grad1 = grad;
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CBorderPassElement>(data));
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CBorderPassElement>(data));
 }
 
 static bool isOverviewBordersPlusPlusDecoration(IHyprWindowDecoration* decoration) {
@@ -758,7 +758,7 @@ static void renderOverviewBordersPlusPlusDecoration(PHLMONITOR monitor, const PH
         data.roundingPower = roundingPower;
         data.a             = metrics.targetOpacity;
         data.borderSize    = thickness;
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CBorderPassElement>(data));
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CBorderPassElement>(data));
 
         box = box.copy().expand(thickness);
     }
@@ -833,7 +833,7 @@ static void renderOverviewGroupTabIndicators(PHLMONITOR monitor, const PHLWINDOW
         data.color         = color;
         data.round         = rounding;
         data.roundingPower = PROUNDINGPOWER;
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRectPassElement>(data));
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRectPassElement>(data));
     }
 }
 
@@ -921,7 +921,7 @@ static void renderOverviewGroupTabTitles(PHLMONITOR monitor, const PHLWINDOW& wi
 
         const int maxWidth = std::max(1, sc<int>(std::round(box.width - textPadding * 2.F)));
         auto      titleTex =
-            g_pHyprRenderer->renderText(member->metadata().title(), textColor, fontSizePx, false, FONTFAMILY, maxWidth, isCurrent ? FONTWEIGHTACTIVE->m_value : FONTWEIGHTINACTIVE->m_value);
+            Render::renderer()->renderText(member->metadata().title(), textColor, fontSizePx, false, FONTFAMILY, maxWidth, isCurrent ? FONTWEIGHTACTIVE->m_value : FONTWEIGHTINACTIVE->m_value);
         if (!titleTex || !titleTex->ok())
             continue;
 
@@ -936,7 +936,7 @@ static void renderOverviewGroupTabTitles(PHLMONITOR monitor, const PHLWINDOW& wi
         data.tex = titleTex;
         data.box = textBox;
         data.a   = 1.F;
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CTexPassElement>(data));
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CTexPassElement>(data));
     }
 }
 
@@ -960,7 +960,7 @@ static void renderOverviewGroupTabs(PHLMONITOR monitor, const PHLWINDOW& window,
 
     const auto   ONEBARHEIGHT  = POUTERGAP + PINDICATORHEIGHT + PINDICATORGAP + (PGRADIENTS || PRENDERTITLES ? PHEIGHT : 0);
     const double DESIREDHEIGHT = sc<double>(PSTACKED ? (ONEBARHEIGHT * window->grouping().group()->size()) + POUTERGAP * PKEEPUPPERGAP : POUTERGAP * (1 + PKEEPUPPERGAP) + ONEBARHEIGHT);
-    const auto   EDGEPOINT     = g_pDecorationPositioner->getEdgeDefinedPoint(DECORATION_EDGE_TOP, window);
+    const auto   EDGEPOINT     = Render::decorationPositioner()->getEdgeDefinedPoint(DECORATION_EDGE_TOP, window);
     CBox         assignedBox   = {window->positionAnimation()->value() - Vector2D(0.0, DESIREDHEIGHT + metrics.hyprbarTopOffsetLogical),
                           Vector2D(window->sizeAnimation()->value().x, DESIREDHEIGHT)};
     assignedBox.translate(-EDGEPOINT);
@@ -977,9 +977,9 @@ static void renderOverviewGroupTabs(PHLMONITOR monitor, const PHLWINDOW& window,
     modif.modifs.emplace_back(Render::SRenderModifData::RMOD_TYPE_TRANSLATE, workspaceBox.pos());
 
     GROUPBAR->updateWindow(window);
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
-    GROUPBAR->draw(g_pHyprRenderer->context(), monitor, metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
+    GROUPBAR->draw(Render::renderer()->context(), monitor, metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
     renderOverviewGroupTabIndicators(monitor, window, windowBox, metrics, metrics.targetOpacity);
 }
 
@@ -1013,17 +1013,17 @@ static SOverviewCustomDecorationRenderState renderOverviewCustomDecorations(PHLM
         }
 
         if (!drewAny) {
-            Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
+            Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
             drewAny = true;
         }
 
         deco->updateWindow(window);
-        deco->draw(g_pHyprRenderer->context(), monitor, metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
+        deco->draw(Render::renderer()->context(), monitor, metrics.targetOpacity, window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(window->m_workspace)));
         state.queuedAny = true;
     }
 
     if (drewAny)
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
 
     return state;
 }
@@ -1071,7 +1071,7 @@ void forceDecoRecalc(const PHLWINDOW& window) {
     if (!validMapped(WINDOW))
         return;
 
-    g_pDecorationPositioner->forceRecalcFor(WINDOW);
+    Render::decorationPositioner()->forceRecalcFor(WINDOW);
     WINDOW->presentation().updateDecorations();
 }
 
@@ -1089,7 +1089,7 @@ void renderOverviewWindow(const SRenderParams& params) {
     const auto underDecos =
         renderOverviewCustomDecorations(params.monitor, params.window, params.workspaceBox ? *params.workspaceBox : CBox{}, params.windowBox, metrics, DECORATION_LAYER_UNDER);
     if (underDecos.queuedAny) {
-        OverviewRender::flushPass(g_pHyprRenderer->context(), params.monitor);
+        OverviewRender::flushPass(Render::renderer()->context(), params.monitor);
         for (auto it = underDecos.restoreFns.rbegin(); it != underDecos.restoreFns.rend(); ++it)
             (*it)();
     }
@@ -1118,10 +1118,10 @@ void renderOverviewWindow(const SRenderParams& params) {
             WORKSPACE->m_renderOffset->value() = previousWorkspaceOffset;
     });
 
-    const size_t firstWindowPassElement = Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).m_passElements.size();
+    const size_t firstWindowPassElement = Render::IHyprRenderer::currentPass(Render::renderer()->context()).m_passElements.size();
     const bool   usePrecomputedBlur     = shouldUsePrecomputedBlur(params.window, params.monitor, params.workspaceBox, &params.windowBox, params.dragged);
     // Keep the workspace presentation so floating offsets, alpha and blur match the window.
-    g_pHyprRenderer->renderWindow(g_pHyprRenderer->context(), params.window, params.monitor, params.window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(WORKSPACE)), params.now, false, Render::RENDER_PASS_ALL, false, false);
+    Render::renderer()->renderWindow(Render::renderer()->context(), params.window, params.monitor, params.window->presentation().renderPresentation(dynamicPointerCast<Workspace::CWorkspacePresentable>(WORKSPACE)), params.now, false, Render::RENDER_PASS_ALL, false, false);
     const Vector2D targetWindowPosition = params.monitor->m_position + params.windowBox.pos() / params.monitor->m_scale;
     scaleOverviewChildSurfaceGeometry(params.window, targetWindowPosition, params.window->sizeAnimation()->value(), firstWindowPassElement);
     if (!usePrecomputedBlur)
@@ -1140,7 +1140,7 @@ void renderOverviewWindow(const SRenderParams& params) {
         renderOverviewWindowBorder(params.monitor, params.window, params.windowBox, metrics, params.selected);
 
     raiseWindowPopups(params.window, firstWindowPassElement);
-    OverviewRender::flushPass(g_pHyprRenderer->context(), params.monitor);
+    OverviewRender::flushPass(Render::renderer()->context(), params.monitor);
 }
 
 } // namespace OverviewWindow

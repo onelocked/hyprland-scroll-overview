@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <linux/input-event-codes.h>
 #include <state/MonitorState.hpp>
-#include <state/WorkspaceState.hpp>
+#include <state/workspace/State.hpp>
 #include <hyprland/src/workspace/RegularWorkspace.hpp>
 #include <hyprland/src/workspace/query/Query.hpp>
 #define private public
@@ -26,9 +26,9 @@
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/ipc/s2/S2.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/keybinds/Manager.hpp>
-#include <hyprland/src/managers/SeatManager.hpp>
+#include <hyprland/src/seat/SeatManager.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/layout/algorithm/Algorithm.hpp>
 #include <hyprland/src/layout/space/Space.hpp>
@@ -46,7 +46,7 @@
 #include <hyprland/src/desktop/view/Popup.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/state/ViewState.hpp>
-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/protocols/LayerShell.hpp>
 #include <hyprland/src/devices/IKeyboard.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
@@ -125,7 +125,7 @@ static void restoreActiveWorkspaceVisibility() {
             workspace->m_renderOffset->setValueAndWarp(Vector2D{});
         }
 
-        g_pHyprRenderer->damageMonitor(monitor);
+        Render::renderer()->damageMonitor(monitor);
     }
 }
 
@@ -134,10 +134,10 @@ static void releaseTopLayerPointerButtons(uint32_t timeMs) {
         return;
 
     for (const auto button : g_topLayerPointerButtons)
-        g_pSeatManager->sendPointerButton(timeMs, button, WL_POINTER_BUTTON_STATE_RELEASED);
+        Seat::mgr()->sendPointerButton(timeMs, button, WL_POINTER_BUTTON_STATE_RELEASED);
 
     g_topLayerPointerButtons.clear();
-    g_pSeatManager->sendPointerFrame();
+    Seat::mgr()->sendPointerFrame();
 }
 
 void removeOverview(IOverview* overview_) {
@@ -161,7 +161,7 @@ void removeOverview(IOverview* overview_) {
 
     if (PMONITOR) {
         PMONITOR->recheckSolitary();
-        g_pHyprRenderer->damageMonitor(PMONITOR);
+        Render::renderer()->damageMonitor(PMONITOR);
     }
 }
 
@@ -173,7 +173,7 @@ void CScrollOverview::scheduleCloseRemoval() {
         return;
 
     closeRemovalIdle = wl_event_loop_add_idle(
-        g_pCompositor->m_wlEventLoop,
+        Core::compositor()->m_wlEventLoop,
         [](void* data) {
             auto* const overview = sc<CScrollOverview*>(data);
             overview->closeRemovalIdle = nullptr;
@@ -184,7 +184,7 @@ void CScrollOverview::scheduleCloseRemoval() {
 }
 
 static xkb_keysym_t getOverviewKeysym(const IKeyboard::SKeyEvent& event) {
-    const auto PKEYBOARD = g_pSeatManager->m_keyboard.lock();
+    const auto PKEYBOARD = Seat::mgr()->m_keyboard.lock();
 
     if (!PKEYBOARD)
         return XKB_KEY_NoSymbol;
@@ -206,7 +206,7 @@ static bool isOverviewSubmapActive() {
 }
 
 static bool hasApplicableScrollKeybind(const IPointer::SAxisEvent& event) {
-    if (!Keybinds::mgr() || !g_pInputManager || event.source != WL_POINTER_AXIS_SOURCE_WHEEL || event.delta == 0.0)
+    if (!Keybinds::mgr() || !Input::mgr() || event.source != WL_POINTER_AXIS_SOURCE_WHEEL || event.delta == 0.0)
         return false;
 
     std::string key;
@@ -217,7 +217,7 @@ static bool hasApplicableScrollKeybind(const IPointer::SAxisEvent& event) {
     else
         return false;
 
-    const auto MODS   = g_pInputManager->getModsFromAllKBs();
+    const auto MODS   = Input::mgr()->getModsFromAllKBs();
     const auto SUBMAP = Keybinds::mgr()->currentSubmap();
     return std::ranges::any_of(Keybinds::mgr()->registry().binds(), [&](const auto& keybind) {
         return keybind && keybind->enabled() && !Keybinds::mgr()->m_shadowed.contains(keybind) && std::ranges::contains(keybind->keyNames(), key) &&
@@ -234,7 +234,7 @@ static bool scrollKeybindIsThrottled() {
 }
 
 static bool isTopLayerFocused(PHLMONITOR monitor) {
-    const auto FOCUSEDSURFACE = g_pSeatManager->m_state.keyboardFocus.lock();
+    const auto FOCUSEDSURFACE = Seat::mgr()->m_state.keyboardFocus.lock();
 
     if (!FOCUSEDSURFACE)
         return false;
@@ -268,7 +268,7 @@ static bool isPointerOnTopLayer(PHLMONITOR monitor) {
     if (!monitor)
         return false;
 
-    const auto MOUSECOORDS = g_pInputManager->getMouseCoordsInternal();
+    const auto MOUSECOORDS = Input::mgr()->getMouseCoordsInternal();
     Vector2D   surfaceCoords;
     PHLLS      layerSurface;
 
@@ -421,11 +421,11 @@ static Vector2D getOverviewMousePosLocal(PHLMONITOR monitor) {
     if (!monitor)
         return {};
 
-    return (g_pInputManager->getMouseCoordsInternal() - monitor->m_position) * monitor->m_scale;
+    return (Input::mgr()->getMouseCoordsInternal() - monitor->m_position) * monitor->m_scale;
 }
 
 static bool isOverviewPointerOnMonitor(PHLMONITOR monitor) {
-    const auto overview = monitor ? scrollOverviewAt(g_pInputManager->getMouseCoordsInternal()) : SP<IOverview>{};
+    const auto overview = monitor ? scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()) : SP<IOverview>{};
     return overview && overview->pMonitor.lock() == monitor;
 }
 
@@ -742,7 +742,7 @@ static void renderOverviewWorkspaceShadow(PHLMONITOR monitor, const CBox& worksp
     if (baseBox.width < 1 || baseBox.height < 1)
         return;
 
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<COverviewShadowPassElement>(COverviewShadowPassElement::SData{
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<COverviewShadowPassElement>(COverviewShadowPassElement::SData{
         .monitor       = monitor,
         .fullBox       = baseBox.copy().expand(RANGE).round(),
         .cutoutBox     = baseBox,
@@ -817,7 +817,7 @@ static void moveOverviewTargetOneStep(const SP<Layout::ITarget>& target, const s
     if (!target || direction.empty())
         return;
 
-    g_layoutManager->moveInDirection(target, direction, true);
+    Layout::mgr()->moveInDirection(target, direction, true);
 }
 
 static Layout::Tiled::CScrollingAlgorithm* overviewScrollingAlgorithmForTarget(const SP<Layout::ITarget>& target) {
@@ -1019,7 +1019,7 @@ CScrollOverview::~CScrollOverview() {
         g_pointerGrabOverview = nullptr;
     transferSharedStateOwnership();
     restoreSubmapIfActive();
-    if (const auto OPENGL = g_pHyprRenderer ? g_pHyprRenderer->glBackend() : WP<Render::GL::CHyprOpenGLImpl>{})
+    if (const auto OPENGL = Render::renderer() ? Render::renderer()->glBackend() : WP<Render::GL::CHyprOpenGLImpl>{})
         OPENGL->makeEGLCurrent();
     if (realtimePreviewTimer) {
         wl_event_source_remove(realtimePreviewTimer);
@@ -1039,7 +1039,7 @@ CScrollOverview::~CScrollOverview() {
     images.clear(); // otherwise we get a vram leak
     if (scrollOverviews().empty()) {
         restoreActiveWorkspaceVisibility();
-        Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
+        Pointer::Cursor::overrideController()->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
     }
     if (const auto MONITOR = pMonitor.lock())
         MONITOR->m_blurFBDirty = true;
@@ -1058,8 +1058,8 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
     if (sharedStateOwner)
         forceWorkspaceAlphaVisible();
     applyInputConfigOverrides();
-    g_pInputManager->unconstrainMouse();
-    realtimePreviewTimer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, realtimePreviewTimerCallback, this);
+    Input::mgr()->unconstrainMouse();
+    realtimePreviewTimer = wl_event_loop_add_timer(Core::compositor()->m_wlEventLoop, realtimePreviewTimerCallback, this);
     scheduleMinimumPreviewFrame();
 
     const auto WINDOWSMOVECONFIG = Config::animationTree()->getAnimationPropertyConfig("windowsMove");
@@ -1110,10 +1110,10 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
 
         // A pending native drag still needs Hyprland's motion processing to
         // reach its threshold. Do not swallow it when it enters an overview.
-        if (!g_pointerGrabOverview && g_layoutManager && g_layoutManager->dragController()->target())
+        if (!g_pointerGrabOverview && Layout::mgr() && Layout::mgr()->dragController()->target())
             return;
 
-        const auto INPUTOVERVIEW = scrollOverviewAt(g_pInputManager->getMouseCoordsInternal());
+        const auto INPUTOVERVIEW = scrollOverviewAt(Input::mgr()->getMouseCoordsInternal());
 
         if (closing || (g_pointerGrabOverview && g_pointerGrabOverview != this) || (!g_pointerGrabOverview && INPUTOVERVIEW.get() != this))
             return;
@@ -1212,7 +1212,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
     };
 
     auto onTouchMove = [this](ITouch::SMotionEvent, Event::SCallbackInfo& info) {
-        if (closing || scrollOverviewAt(g_pInputManager->getMouseCoordsInternal()).get() != this)
+        if (closing || scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()).get() != this)
             return;
 
         info.cancelled    = true;
@@ -1230,14 +1230,14 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
             return;
 
         // If a native drag was not adopted, Hyprland must receive its release.
-        if (!g_pointerGrabOverview && g_layoutManager && g_layoutManager->dragController()->target())
+        if (!g_pointerGrabOverview && Layout::mgr() && Layout::mgr()->dragController()->target())
             return;
 
         const bool FORWARDEDTOPLAYERRELEASE =
             event.state == WL_POINTER_BUTTON_STATE_RELEASED && g_topLayerPointerButtons.contains(event.button);
         const bool ADOPTEDNATIVEDRAGRELEASE = dragAdoptedFromNative && g_pointerGrabOverview == this && event.state == WL_POINTER_BUTTON_STATE_RELEASED;
         const bool CANCELLEDGRABRELEASE = closing && dragCancelledAwaitingRelease && g_pointerGrabOverview == this && event.state == WL_POINTER_BUTTON_STATE_RELEASED;
-        const auto INPUTOVERVIEW = scrollOverviewAt(g_pInputManager->getMouseCoordsInternal());
+        const auto INPUTOVERVIEW = scrollOverviewAt(Input::mgr()->getMouseCoordsInternal());
         if ((closing && !CANCELLEDGRABRELEASE) || (g_pointerGrabOverview && g_pointerGrabOverview != this) ||
             (!g_pointerGrabOverview && INPUTOVERVIEW.get() != this && !FORWARDEDTOPLAYERRELEASE))
             return;
@@ -1284,8 +1284,8 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
             else
                 g_topLayerPointerButtons.erase(event.button);
 
-            g_pSeatManager->sendPointerButton(event.timeMs, event.button, event.state);
-            g_pSeatManager->sendPointerFrame();
+            Seat::mgr()->sendPointerButton(event.timeMs, event.button, event.state);
+            Seat::mgr()->sendPointerFrame();
             return;
         }
 
@@ -1307,7 +1307,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
         // before they reach Hyprland's input manager, leaving it stuck thinking
         // buttons are still pressed, which locks focus.
         releaseTopLayerPointerButtons(event.timeMs);
-        g_pInputManager->releaseAllMouseButtons();
+        Input::mgr()->releaseAllMouseButtons();
 
         const bool     LEFT_HANDED        = ScrollOverview::Config::getLeftHanded(pMonitor.lock());
         const uint32_t MAIN_BUTTON        = LEFT_HANDED ? BTN_RIGHT : BTN_LEFT;
@@ -1497,7 +1497,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
     };
 
     auto onCursorSelect = [this](auto, Event::SCallbackInfo& info) {
-        if (closing || scrollOverviewAt(g_pInputManager->getMouseCoordsInternal()).get() != this)
+        if (closing || scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()).get() != this)
             return;
 
         if (isPointerOnTopLayer(pMonitor.lock()))
@@ -1511,7 +1511,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
     };
 
     auto onMouseAxis = [this](IPointer::SAxisEvent e, Event::SCallbackInfo& info) {
-        if (info.cancelled || closing || scrollOverviewAt(g_pInputManager->getMouseCoordsInternal()).get() != this)
+        if (info.cancelled || closing || scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()).get() != this)
             return;
 
         if (usesSubmapKeybinds && isOverviewSubmapActive() && hasApplicableScrollKeybind(e)) {
@@ -1587,7 +1587,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
         if (closing)
             return;
 
-        g_pInputManager->unconstrainMouse();
+        Input::mgr()->unconstrainMouse();
 
         const auto overviewWindow = getOverviewWindowToShow(window);
         const auto fullscreenWindow = overviewWindow && overviewWindow->m_workspace ? getOverviewWindowToShow(Fullscreen::controller()->getFullscreenWindow(overviewWindow->m_workspace)) : PHLWINDOW{};
@@ -1640,7 +1640,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
         if (activeScrollOverview().get() != this || isTopLayerFocused(pMonitor.lock()))
             return;
         const auto IGNOREDMODS = Input::HL_MODIFIER_CAPS | Input::HL_MODIFIER_MOD2;
-        const auto MODS = sc<Input::ModifierMask>(sc<uint8_t>(g_pInputManager->getModsFromAllKBs()) & ~sc<uint8_t>(IGNOREDMODS));
+        const auto MODS = sc<Input::ModifierMask>(sc<uint8_t>(Input::mgr()->getModsFromAllKBs()) & ~sc<uint8_t>(IGNOREDMODS));
 
         if ((KEYSYM == XKB_KEY_Return || KEYSYM == XKB_KEY_KP_Enter || KEYSYM == XKB_KEY_h || KEYSYM == XKB_KEY_j || KEYSYM == XKB_KEY_k ||
              KEYSYM == XKB_KEY_l || KEYSYM == XKB_KEY_Left || KEYSYM == XKB_KEY_KP_Left || KEYSYM == XKB_KEY_Right || KEYSYM == XKB_KEY_KP_Right ||
@@ -1704,7 +1704,7 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
         cancelWindowDrag();
     });
 
-    Pointer::Cursor::overrideController->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
+    Pointer::Cursor::overrideController()->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
 
     redrawAll();
 
@@ -1730,7 +1730,7 @@ static void renderOverviewLayerLevel(PHLMONITOR monitor, uint32_t layer, const C
             modif.modifs.emplace_back(Render::SRenderModifData::RMOD_TYPE_SCALE, renderScale);
             modif.modifs.emplace_back(Render::SRenderModifData::RMOD_TYPE_TRANSLATE, workspaceBox.pos());
 
-            Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
+            Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = modif}));
             pushedRenderHints = true;
         }
 
@@ -1741,14 +1741,14 @@ static void renderOverviewLayerLevel(PHLMONITOR monitor, uint32_t layer, const C
 			lsAlpha->setValueAndWarp(previousAlpha * std::clamp(alpha, 0.F, 1.F));
 		}
 
-        g_pHyprRenderer->renderLayer(g_pHyprRenderer->context(), LAYER, monitor, now);
+        Render::renderer()->renderLayer(Render::renderer()->context(), LAYER, monitor, now);
 
         if (MODULATEALPHA && lsAlpha->value())
 			lsAlpha->setValueAndWarp(previousAlpha);
     }
 
     if (pushedRenderHints)
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{.renderModif = Render::SRenderModifData{}}));
 }
 
 void CScrollOverview::renderWallpaperLayers(PHLMONITOR monitor, const CBox& workspaceBox, float renderScale, const Time::steady_tp& now, float alpha) {
@@ -1762,13 +1762,13 @@ void CScrollOverview::renderGlobalWallpaper(Render::CRenderContext& ctx, PHLMONI
     if (!monitor)
         return;
 
-    g_pHyprRenderer->renderBackground(ctx, monitor);
+    Render::renderer()->renderBackground(ctx, monitor);
 
     for (auto const& ls : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
         if (!Desktop::View::validMapped(ls.lock()))
             continue;
 
-        g_pHyprRenderer->renderLayer(ctx, ls.lock(), monitor, now);
+        Render::renderer()->renderLayer(ctx, ls.lock(), monitor, now);
     }
 }
 
@@ -1781,7 +1781,7 @@ void CScrollOverview::updateBackdropBlurCache(PHLMONITOR monitor, int wallpaperM
         lastBackdropWallpaperMode = wallpaperMode;
     }
 
-    auto&      monitorContext = g_pHyprRenderer->context();
+    auto&      monitorContext = Render::renderer()->context();
     if (!monitorContext.m_data.currentFB)
         return;
 
@@ -1790,7 +1790,7 @@ void CScrollOverview::updateBackdropBlurCache(PHLMONITOR monitor, int wallpaperM
     const auto FBFORMAT  = monitorContext.m_data.currentFB->m_drmFormat;
     const auto DESC      = NColorManagement::getDefaultImageDescription();
     if (!backdropBlurFB)
-        backdropBlurFB = g_pHyprRenderer->createFB("scrolloverview_backdrop_blur");
+        backdropBlurFB = Render::renderer()->createFB("scrolloverview_backdrop_blur");
 
     if (!backdropBlurFB || !backdropBlurFB->isAllocated() || backdropBlurFB->m_size != FBSIZE || backdropBlurFB->m_drmFormat != FBFORMAT) {
         if (backdropBlurFB)
@@ -1835,8 +1835,8 @@ void CScrollOverview::updateBackdropBlurCache(PHLMONITOR monitor, int wallpaperM
     const CRegion fullDamage{CBox{0, 0, RENDERSIZE.x, RENDERSIZE.y}};
 
     {
-        auto bindBackdrop = g_pHyprRenderer->bindTempFB(cacheContext, backdropBlurFB);
-        g_pHyprRenderer->draw(cacheContext, CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 1.F}}, fullDamage);
+        auto bindBackdrop = Render::renderer()->bindTempFB(cacheContext, backdropBlurFB);
+        Render::renderer()->draw(cacheContext, CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 1.F}}, fullDamage);
         renderGlobalWallpaper(cacheContext, monitor, now);
         OverviewRender::flushPass(cacheContext, monitor);
     }
@@ -1844,18 +1844,18 @@ void CScrollOverview::updateBackdropBlurCache(PHLMONITOR monitor, int wallpaperM
     auto         blurDamage = fullDamage;
     SP<Render::ITexture> BLURREDTEX;
     {
-        auto bindBackdrop = g_pHyprRenderer->bindTempFB(cacheContext, backdropBlurFB);
-        const auto blurredFB = g_pHyprRenderer->blurMainFramebuffer(cacheContext, 1.F, blurDamage);
+        auto bindBackdrop = Render::renderer()->bindTempFB(cacheContext, backdropBlurFB);
+        const auto blurredFB = Render::renderer()->blurMainFramebuffer(cacheContext, 1.F, blurDamage);
         BLURREDTEX = blurredFB ? blurredFB->getTexture() : nullptr;
     }
     if (!BLURREDTEX || !BLURREDTEX->m_size.x || !BLURREDTEX->m_size.y)
         return;
 
     {
-        auto bindBackdrop = g_pHyprRenderer->bindTempFB(cacheContext, backdropBlurFB);
-        g_pHyprRenderer->draw(cacheContext, CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 0.F}}, fullDamage);
+        auto bindBackdrop = Render::renderer()->bindTempFB(cacheContext, backdropBlurFB);
+        Render::renderer()->draw(cacheContext, CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 0.F}}, fullDamage);
 
-        g_pHyprRenderer->draw(cacheContext,
+        Render::renderer()->draw(cacheContext,
             CTexPassElement::SRenderData{
                 .tex    = BLURREDTEX,
                 .box    = CBox{0, 0, RENDERSIZE.x, RENDERSIZE.y},
@@ -1874,7 +1874,7 @@ void CScrollOverview::renderBackdropBlurCache(PHLMONITOR monitor) {
     const auto TEX = backdropBlurFB->getTexture();
     const CRegion fullDamage{CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y}};
 
-    g_pHyprRenderer->draw(g_pHyprRenderer->context(), 
+    Render::renderer()->draw(Render::renderer()->context(), 
         CTexPassElement::SRenderData{
             .tex    = TEX,
             .box    = CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y},
@@ -1988,7 +1988,7 @@ void CScrollOverview::rebuildWorkspaceImages() {
 
     images.clear();
 
-    for (const auto& w : State::workspaceState()->workspaces()) {
+    for (const auto& w : State::Workspace::state()->workspaces()) {
         const auto WORKSPACE = w.lock();
         if (!valid(WORKSPACE) || WORKSPACE->m_monitor != pMonitor || WORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL)
             continue;
@@ -2678,7 +2678,7 @@ CBox CScrollOverview::draggedWindowGlobalBox() const {
     const auto SOURCEBOX =
         getOverviewDragWindowBox(WINDOW, MONITOR, scale->value(), viewOffset->value(), WORKSPACEOFFSET, layout, false);
     const auto GLOBALSIZE = SOURCEBOX.size() * (1.F / std::max(MONITOR->m_scale, 0.01F));
-    const auto CURSOR     = g_pInputManager->getMouseCoordsInternal();
+    const auto CURSOR     = Input::mgr()->getMouseCoordsInternal();
 
     return {
         CURSOR.x - GLOBALSIZE.x * std::clamp(dragGrabRatio.x, 0.0, 1.0),
@@ -2819,7 +2819,7 @@ void CScrollOverview::beginWindowDrag(PHLWINDOW window) {
 
 std::optional<CScrollOverview::SWindowDragSnapshot> CScrollOverview::snapshotNativeWindowDrag(Layout::Supplementary::CDragStateController* dragController,
                                                                                               PHLWINDOW expectedWindow) const {
-    if (!dragController || dragController->mode() != MBIND_MOVE || !dragController->dragThresholdReached() || !g_pInputManager)
+    if (!dragController || dragController->mode() != MBIND_MOVE || !dragController->dragThresholdReached() || !Input::mgr())
         return std::nullopt;
 
     const auto TARGET = dragController->target();
@@ -2842,7 +2842,7 @@ std::optional<CScrollOverview::SWindowDragSnapshot> CScrollOverview::snapshotNat
         .startedTiled = dragController->draggingTiled(),
     };
 
-    const auto CURSOR = g_pInputManager->getMouseCoordsInternal();
+    const auto CURSOR = Input::mgr()->getMouseCoordsInternal();
     snapshot.grabRatio = Vector2D{
         snapshot.visualBox.width > 0.0 ? (CURSOR.x - snapshot.visualBox.x) / snapshot.visualBox.width : 0.5,
         snapshot.visualBox.height > 0.0 ? (CURSOR.y - snapshot.visualBox.y) / snapshot.visualBox.height : 0.5,
@@ -2852,10 +2852,10 @@ std::optional<CScrollOverview::SWindowDragSnapshot> CScrollOverview::snapshotNat
 }
 
 bool CScrollOverview::adoptNativeWindowDrag(PHLWINDOW expectedWindow) {
-    if (dragActiveWindow || g_finishingAdoptedNativeDrag || !g_layoutManager)
+    if (dragActiveWindow || g_finishingAdoptedNativeDrag || !Layout::mgr())
         return false;
 
-    const auto& DRAGCONTROLLER = g_layoutManager->dragController();
+    const auto& DRAGCONTROLLER = Layout::mgr()->dragController();
     auto        snapshot       = snapshotNativeWindowDrag(DRAGCONTROLLER.get(), expectedWindow);
     if (!snapshot)
         return false;
@@ -2863,7 +2863,7 @@ bool CScrollOverview::adoptNativeWindowDrag(PHLWINDOW expectedWindow) {
     g_finishingAdoptedNativeDrag = true;
     [[maybe_unused]] auto restoreFinishingAdoptedDrag = Hyprutils::Utils::CScopeGuard([] { g_finishingAdoptedNativeDrag = false; });
     finishNativeDragAdoption(DRAGCONTROLLER.get());
-    g_layoutManager->endDragTarget();
+    Layout::mgr()->endDragTarget();
 
     if (!shouldShowOverviewWindow(snapshot->window) || !snapshot->window->layoutTarget())
         return false;
@@ -2905,10 +2905,10 @@ void CScrollOverview::beginWindowResize() {
 }
 
 void CScrollOverview::ensureDragDestinationOverview() {
-    if (!dragActiveWindow || !g_pInputManager || !dragCrossMonitor)
+    if (!dragActiveWindow || !Input::mgr() || !dragCrossMonitor)
         return;
 
-    const auto GLOBALCURSOR = g_pInputManager->getMouseCoordsInternal();
+    const auto GLOBALCURSOR = Input::mgr()->getMouseCoordsInternal();
     auto       monitor      = State::monitorState()->query().vec(GLOBALCURSOR).run();
     if (!monitor || !monitor->m_enabled || !monitor->logicalBox().containsPoint(GLOBALCURSOR) || monitor == pMonitor.lock())
         return;
@@ -2981,7 +2981,7 @@ void CScrollOverview::updateWindowResize() {
         const auto DELTAGLOBAL = DELTALOCAL * (1.F / SAFEFACTOR);
 
         if (std::abs(DELTAGLOBAL.x) > 0.01F || std::abs(DELTAGLOBAL.y) > 0.01F) {
-            g_layoutManager->resizeTarget(DELTAGLOBAL, TARGET, resizeCorner);
+            Layout::mgr()->resizeTarget(DELTAGLOBAL, TARGET, resizeCorner);
             syncWorkspaceGeometry(TARGET->workspace());
             resizeLastMouseLocal = lastMousePosLocal;
         }
@@ -3322,7 +3322,7 @@ void CScrollOverview::endWindowDrag() {
     if (!WINDOW || !TARGET)
         return;
 
-    const auto          targetOverview = scrollOverviewAt(g_pInputManager->getMouseCoordsInternal());
+    const auto          targetOverview = scrollOverviewAt(Input::mgr()->getMouseCoordsInternal());
     auto*               dropOverview   = targetOverview ? dynamic_cast<CScrollOverview*>(targetOverview.get()) : nullptr;
 
     const auto          DROPMONITOR       = dropOverview ? dropOverview->pMonitor.lock() : PHLMONITOR{};
@@ -3436,7 +3436,7 @@ void CScrollOverview::endWindowDrag() {
 
         if (DROPANCHOR && !dropDirection.empty() && !DROPSCROLLINGLAYOUT && DROPANCHOR->layoutTarget()) {
             DROPANCHOR->layoutTarget()->damageEntire();
-            g_layoutManager->switchTargets(TARGET, DROPANCHOR->layoutTarget(), true);
+            Layout::mgr()->switchTargets(TARGET, DROPANCHOR->layoutTarget(), true);
             DROPANCHOR->layoutTarget()->damageEntire();
         } else if (DROPANCHOR && !dropDirection.empty())
             moveOverviewTargetNextToWindow(TARGET, DROPANCHOR, dropDirection);
@@ -4149,7 +4149,7 @@ void CScrollOverview::restoreWorkspaceAnimationOverrides() {
 }
 
 void CScrollOverview::forceWorkspaceAlphaVisible() {
-    for (const auto& workspace : State::workspaceState()->workspaces()) {
+    for (const auto& workspace : State::Workspace::state()->workspaces()) {
         if (!workspace || !workspace->m_alpha)
             continue;
 
@@ -4311,7 +4311,7 @@ void CScrollOverview::renderWorkspaceBackground(PHLMONITOR monitor, size_t works
     renderOverviewWorkspaceShadow(monitor, WORKSPACEBOX, renderScale, wallpaperMode == 0, WORKSPACEALPHA);
 
     if (ScrollOverview::Config::getBlur(pMonitor.lock()) && wallpaperMode != 1 && WORKSPACEALPHA > 0.001F)
-        OverviewRender::queueBlur(g_pHyprRenderer->context(), WORKSPACEBOX, 0, 2.F, WORKSPACEALPHA, false);
+        OverviewRender::queueBlur(Render::renderer()->context(), WORKSPACEBOX, 0, 2.F, WORKSPACEALPHA, false);
 
     if (wallpaperMode != 0 && WORKSPACEALPHA > 0.001F)
         renderWallpaperLayers(monitor, WORKSPACEBOX, renderScale, now, WORKSPACEALPHA);
@@ -4393,7 +4393,7 @@ void CScrollOverview::renderWorkspaceLive(PHLMONITOR monitor, size_t workspaceId
 
     if (!scrollingLayout && hasFullscreenPath) {
         renderOverviewWindow(fullscreenWindow);
-        OverviewRender::flushPass(g_pHyprRenderer->context(), monitor);
+        OverviewRender::flushPass(Render::renderer()->context(), monitor);
         for (const auto& windowRef : workspaceImage->windows) {
             const auto window = getOverviewWindowToShow(windowRef.lock());
             if (!shouldShowOverviewWindow(window) || !window->isFloating() || window == fullscreenWindow)
@@ -4624,7 +4624,7 @@ void CScrollOverview::redrawAll(bool forcelowres) {
 
 void CScrollOverview::damage() {
     blockDamageReporting = true;
-    g_pHyprRenderer->damageMonitor(pMonitor.lock());
+    Render::renderer()->damageMonitor(pMonitor.lock());
     blockDamageReporting = false;
 }
 
@@ -5455,9 +5455,9 @@ void CScrollOverview::render() {
     if (g_pointerGrabOverview && g_pointerGrabOverview != this && g_pointerGrabOverview->dragActiveWindow && isOverviewPointerOnMonitor(MONITOR))
         lastMousePosLocal = getOverviewMousePosLocal(MONITOR);
 
-    const bool PREVBLOCKSURFACEFEEDBACK       = g_pHyprRenderer->context().m_blockSurfaceFeedback;
-    g_pHyprRenderer->context().m_blockSurfaceFeedback  = true;
-    auto restoreSurfaceFeedback               = Hyprutils::Utils::CScopeGuard([PREVBLOCKSURFACEFEEDBACK] { g_pHyprRenderer->context().m_blockSurfaceFeedback = PREVBLOCKSURFACEFEEDBACK; });
+    const bool PREVBLOCKSURFACEFEEDBACK       = Render::renderer()->context().m_blockSurfaceFeedback;
+    Render::renderer()->context().m_blockSurfaceFeedback  = true;
+    auto restoreSurfaceFeedback               = Hyprutils::Utils::CScopeGuard([PREVBLOCKSURFACEFEEDBACK] { Render::renderer()->context().m_blockSurfaceFeedback = PREVBLOCKSURFACEFEEDBACK; });
 
     const auto NOW       = Time::steadyNow();
     const auto ACTIVEIDX = activeWorkspaceIndex();
@@ -5479,13 +5479,13 @@ void CScrollOverview::render() {
         if (backdropBlurFB && backdropBlurFB->isAllocated() && backdropBlurFB->getTexture())
             renderBackdropBlurCache(MONITOR);
         else
-            renderGlobalWallpaper(g_pHyprRenderer->context(), MONITOR, NOW);
+            renderGlobalWallpaper(Render::renderer()->context(), MONITOR, NOW);
     } else if (WALLPAPERMODE == 0 || WALLPAPERMODE == 2) {
-        renderGlobalWallpaper(g_pHyprRenderer->context(), MONITOR, NOW);
+        renderGlobalWallpaper(Render::renderer()->context(), MONITOR, NOW);
     } else
-        g_pHyprRenderer->draw(g_pHyprRenderer->context(), CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 1.F}}, {});
+        Render::renderer()->draw(Render::renderer()->context(), CClearPassElement::SClearData{CHyprColor{0.F, 0.F, 0.F, 1.F}}, {});
 
-    Event::bus()->m_events.render.stage.emit(Event::SRenderStageEvent{.stage = RENDER_POST_WALLPAPER, .monitor = MONITOR, .context = g_pHyprRenderer->context()});
+    Event::bus()->m_events.render.stage.emit(Event::SRenderStageEvent{.stage = RENDER_POST_WALLPAPER, .monitor = MONITOR, .context = Render::renderer()->context()});
 
     for (size_t workspaceIdx = 0; workspaceIdx < images.size(); ++workspaceIdx) {
         renderWorkspaceBackground(MONITOR, workspaceIdx, ACTIVEIDX, PITCH, SCALE, WALLPAPERMODE, NOW);
@@ -5508,9 +5508,9 @@ void CScrollOverview::render() {
 
     const bool NEEDS_PRECOMPUTED_BLUR = hasVisiblePrecomputedBlurWindow(MONITOR, ACTIVEIDX, PITCH, SCALE);
     if (NEEDS_PRECOMPUTED_BLUR && overviewBlurDirty)
-        Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CPreBlurElement>());
+        Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CPreBlurElement>());
 
-    OverviewRender::flushPass(g_pHyprRenderer->context(), MONITOR);
+    OverviewRender::flushPass(Render::renderer()->context(), MONITOR);
 
     if (NEEDS_PRECOMPUTED_BLUR)
         overviewBlurDirty = false;
@@ -5527,7 +5527,7 @@ void CScrollOverview::render() {
             if (!Desktop::View::validMapped(ls.lock()))
                 continue;
 
-            g_pHyprRenderer->renderLayer(g_pHyprRenderer->context(), ls.lock(), MONITOR, NOW);
+            Render::renderer()->renderLayer(Render::renderer()->context(), ls.lock(), MONITOR, NOW);
         }
     }
 
@@ -5607,11 +5607,11 @@ void CScrollOverview::restoreSubmapIfActive() {
 }
 
 bool CScrollOverview::dispatchSubmapMouseClick(uint32_t button) {
-    if (!usesSubmapKeybinds || !isOverviewSubmapActive() || !Keybinds::mgr() || !g_pInputManager)
+    if (!usesSubmapKeybinds || !isOverviewSubmapActive() || !Keybinds::mgr() || !Input::mgr())
         return false;
 
     const auto KEYNAME = "mouse:" + std::to_string(button);
-    const auto MODS    = g_pInputManager->getModsFromAllKBs();
+    const auto MODS    = Input::mgr()->getModsFromAllKBs();
     const auto BINDS   = Keybinds::mgr()->registry().binds();
 
     const auto KEYBIND = std::ranges::find_if(BINDS, [&](const auto& keybind) {

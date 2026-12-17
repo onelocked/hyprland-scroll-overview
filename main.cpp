@@ -10,13 +10,13 @@
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/event/EventBus.hpp>
-#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
-#include <hyprland/src/managers/input/trackpad/GestureTypes.hpp>
+#include <hyprland/src/input/trackpad/GestureTypes.hpp>
 #include <hyprutils/utils/ScopeGuard.hpp>
-#include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
+#include <hyprland/src/input/trackpad/TrackpadGestures.hpp>
 #include <hyprland/src/keybinds/Resolver.hpp>
 
 #include "globals.hpp"
@@ -331,16 +331,16 @@ static SP<IOverview> dispatcherOverview() {
     const bool  FROMMOUSEBIND     = ACTIONSTATE && ACTIONSTATE->m_bindInvocationDepth > 0 &&
         ((ACTIONSTATE->m_lastCode == 0 && ACTIONSTATE->m_lastMouseCode != 0) || FROMMOUSEAXISBIND);
     if (FROMMOUSEBIND)
-        return g_pInputManager ? scrollOverviewAt(g_pInputManager->getMouseCoordsInternal()) : SP<IOverview>{};
+        return Input::mgr() ? scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()) : SP<IOverview>{};
 
     return activeScrollOverview();
 }
 
 bool adoptNativeWindowDragIntoOverview() {
-    if (scrollOverviews().empty() || !g_layoutManager || !g_pInputManager)
+    if (scrollOverviews().empty() || !Layout::mgr() || !Input::mgr())
         return false;
 
-    const auto& DRAGCONTROLLER = g_layoutManager->dragController();
+    const auto& DRAGCONTROLLER = Layout::mgr()->dragController();
     const auto  TARGET         = DRAGCONTROLLER ? DRAGCONTROLLER->target() : nullptr;
     const auto  WINDOW         = TARGET ? TARGET->window() : PHLWINDOW{};
     if (!WINDOW || DRAGCONTROLLER->mode() != MBIND_MOVE || !DRAGCONTROLLER->dragThresholdReached())
@@ -392,7 +392,7 @@ static SDispatchResult onOverviewDispatcher(std::string arg) {
     const auto [ACTION, TARGET] = splitOverviewArg(arg);
 
     if (ACTION == "select") {
-        const auto OVERVIEW = scrollOverviewAt(g_pInputManager->getMouseCoordsInternal());
+        const auto OVERVIEW = scrollOverviewAt(Input::mgr()->getMouseCoordsInternal());
         if (OVERVIEW && OVERVIEW->m_isSwiping)
             return {.success = false, .error = "already swiping"};
         if (OVERVIEW)
@@ -463,7 +463,7 @@ static SDispatchResult onNavigateDispatcher(std::string arg) {
 }
 
 static SDispatchResult onWindowDispatcher(std::string arg) {
-    const auto OVERVIEW = scrollOverviewAt(g_pInputManager->getMouseCoordsInternal());
+    const auto OVERVIEW = scrollOverviewAt(Input::mgr()->getMouseCoordsInternal());
     if (!OVERVIEW)
         return {};
 
@@ -595,10 +595,10 @@ static std::expected<void, std::string> applyOverviewGesture(size_t fingerCount,
         return std::unexpected("Invalid direction");
 
     if (action == "overview")
-        return g_pTrackpadGestures->addGesture(makeUnique<COverviewGesture>(), fingerCount, direction, modMask, deltaScale, disableInhibit);
+        return Input::Trackpad::gestures()->addGesture(makeUnique<COverviewGesture>(), fingerCount, direction, modMask, deltaScale, disableInhibit);
 
     if (action == "unset")
-        return g_pTrackpadGestures->removeGesture(fingerCount, direction, modMask, deltaScale, disableInhibit);
+        return Input::Trackpad::gestures()->removeGesture(fingerCount, direction, modMask, deltaScale, disableInhibit);
 
     return std::unexpected(std::format("Invalid gesture: {}", action));
 }
@@ -610,7 +610,7 @@ static SDispatchResult onRegisterOverviewGesture(size_t fingerCount, const std::
     if (g_unloading)
         return {};
 
-    const auto direction = g_pTrackpadGestures->dirForString(directionStr);
+    const auto direction = Input::Trackpad::gestures()->dirForString(directionStr);
     if (direction == TRACKPAD_GESTURE_DIR_NONE)
         return {.success = false, .error = std::format("Invalid direction: {}", directionStr)};
 
@@ -718,7 +718,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).removeAllOfType("CScrollOverviewPassElement");
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).removeAllOfType("CScrollOverviewPassElement");
 
     g_unloading = true;
     g_nativeDragMouseMoveHook.reset();
@@ -729,8 +729,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     disableScrollOverviewHooks();
     removeOverviewEvents();
 
-    if (g_pTrackpadGestures)
-        g_pTrackpadGestures->clearGestures();
+    if (Input::Trackpad::gestures())
+        Input::Trackpad::gestures()->clearGestures();
 
     HyprlandAPI::reloadConfig(); // re-adds built-in gestures cleared above
 }

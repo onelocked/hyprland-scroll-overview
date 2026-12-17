@@ -157,7 +157,7 @@ std::vector<UP<IPassElement>> COverviewShadowPassElement::draw(Render::CRenderCo
     });
 
     // Overview shadows use precomputed boxes and no current window, so no workspace presentation is needed.
-    Render::GL::g_pHyprOpenGL->renderRoundedShadow(ctx, data.fullBox, data.rounding, data.roundingPower, data.range, data.color, std::clamp(data.alpha, 0.F, 1.F), {});
+    Render::GL::gl()->renderRoundedShadow(ctx, data.fullBox, data.rounding, data.roundingPower, data.range, data.color, std::clamp(data.alpha, 0.F, 1.F), {});
 
     return {};
 }

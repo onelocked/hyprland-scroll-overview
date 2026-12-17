@@ -148,5 +148,5 @@ void CDropIndicator::renderDropIndicator(const SRenderParams& params) {
     data.round         = indicatorRounding(params);
     data.roundingPower = indicatorRoundingPower(params);
 
-    Render::IHyprRenderer::currentPass(g_pHyprRenderer->context()).add(makeUnique<CRectPassElement>(data));
+    Render::IHyprRenderer::currentPass(Render::renderer()->context()).add(makeUnique<CRectPassElement>(data));
 }
