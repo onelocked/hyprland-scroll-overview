@@ -136,7 +136,7 @@ static float getOverviewWindowTargetOpacity(const PHLWINDOW& window) {
 
 struct SOverviewPseudoFocusState {
     PHLWINDOW                     window;
-    SP<Desktop::CFocusState>       focusState;
+    Desktop::CFocusState*          focusState = nullptr;
     PHLWINDOWREF                  previousFocusWindow;
     WP<CWLSurfaceResource>         previousFocusSurface;
     CHyprBorderDecoration*         borderDecoration = nullptr;
@@ -162,7 +162,7 @@ struct SOverviewPseudoFocusState {
             return;
 
         active               = true;
-        focusState           = Desktop::focusState();
+        focusState           = Desktop::focusState().get();
         previousFocusWindow  = focusState->m_focusWindow;
         previousFocusSurface = focusState->m_focusSurface;
         previousOpacity      = window->presentation().alpha(Desktop::View::WINDOW_ALPHA_ACTIVE)->value();

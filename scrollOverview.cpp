@@ -234,7 +234,7 @@ static bool scrollKeybindIsThrottled() {
 }
 
 static bool isTopLayerFocused(PHLMONITOR monitor) {
-    const auto FOCUSEDSURFACE = Seat::mgr()->m_state.keyboardFocus.lock();
+    const auto FOCUSEDSURFACE = Seat::mgr()->state().keyboardFocus.lock();
 
     if (!FOCUSEDSURFACE)
         return false;
