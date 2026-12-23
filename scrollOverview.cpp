@@ -20,7 +20,7 @@
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/config/ConfigManager.hpp>
-#include <hyprland/src/config/shared/actions/ConfigActions.hpp>
+#include <hyprland/src/actions/Actions.hpp>
 #include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
 #include <hyprland/src/event/EventBus.hpp>
@@ -1299,9 +1299,10 @@ CScrollOverview::CScrollOverview(PHLWORKSPACE startedOn_, bool swipe_, PHLMONITO
             g_pointerGrabOverview = this;
 
         info.cancelled = true;
-        Config::Actions::state()->m_lastMouseCode = event.button;
-        Config::Actions::state()->m_lastCode      = 0;
-        Config::Actions::state()->m_timeLastMs    = event.timeMs;
+        auto& ACTIONSTATE = Keybinds::mgr()->invocation();
+        ACTIONSTATE.lastMouseCode = event.button;
+        ACTIONSTATE.lastCode      = 0;
+        ACTIONSTATE.timeLastMs    = event.timeMs;
         // Without releasing buttons, mouse-triggered overview consumes release
         // events
         // before they reach Hyprland's input manager, leaving it stuck thinking
@@ -5585,7 +5586,7 @@ void CScrollOverview::activateSubmapIfConfigured() {
 
     previousSubmapName = Keybinds::mgr()->currentSubmap();
 
-    const auto RESULT = Config::Actions::setSubmap(OVERVIEW_SUBMAP);
+    const auto RESULT = Actions::setSubmap(OVERVIEW_SUBMAP);
     if (!RESULT) {
         usesSubmapKeybinds = false;
         return;
@@ -5600,7 +5601,7 @@ void CScrollOverview::restoreSubmapIfActive() {
 
     const auto CURRENT = Keybinds::mgr()->currentSubmap();
     if (CURRENT == OVERVIEW_SUBMAP) {
-        (void)Config::Actions::setSubmap(previousSubmapName.empty() ? "reset" : previousSubmapName);
+        (void)Actions::setSubmap(previousSubmapName.empty() ? "reset" : previousSubmapName);
     }
 
     submapActive = false;
@@ -5626,20 +5627,20 @@ bool CScrollOverview::dispatchSubmapMouseClick(uint32_t button) {
     // Keep the callback alive if it removes its own binding.
     const auto BIND = *KEYBIND;
 
-    auto&      actionState          = *Config::Actions::state();
-    const int PREVIOUSPASSPRESSED   = actionState.m_passPressed;
-    const int PREVIOUSDEPTH         = actionState.m_bindInvocationDepth;
-    const uint32_t PREVIOUSCODE     = actionState.m_lastCode;
-    const uint32_t PREVIOUSMOUSECODE = actionState.m_lastMouseCode;
-    actionState.m_passPressed        = 0;
-    actionState.m_bindInvocationDepth++;
-    actionState.m_lastCode      = 0;
-    actionState.m_lastMouseCode = button;
+    auto&      actionState          = Keybinds::mgr()->invocation();
+    const int PREVIOUSPASSPRESSED   = actionState.passPressed;
+    const int PREVIOUSDEPTH         = actionState.bindInvocationDepth;
+    const uint32_t PREVIOUSCODE     = actionState.lastCode;
+    const uint32_t PREVIOUSMOUSECODE = actionState.lastMouseCode;
+    actionState.passPressed        = 0;
+    actionState.bindInvocationDepth++;
+    actionState.lastCode      = 0;
+    actionState.lastMouseCode = button;
     auto restoreActionState = Hyprutils::Utils::CScopeGuard([&actionState, PREVIOUSPASSPRESSED, PREVIOUSDEPTH, PREVIOUSCODE, PREVIOUSMOUSECODE] {
-        actionState.m_passPressed         = PREVIOUSPASSPRESSED;
-        actionState.m_bindInvocationDepth = PREVIOUSDEPTH;
-        actionState.m_lastCode            = PREVIOUSCODE;
-        actionState.m_lastMouseCode       = PREVIOUSMOUSECODE;
+        actionState.passPressed         = PREVIOUSPASSPRESSED;
+        actionState.bindInvocationDepth = PREVIOUSDEPTH;
+        actionState.lastCode            = PREVIOUSCODE;
+        actionState.lastMouseCode       = PREVIOUSMOUSECODE;
     });
 
     const auto RESULT = BIND->invoke();

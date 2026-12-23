@@ -9,7 +9,7 @@
 #include <hyprland/src/config/values/types/IntValue.hpp>
 #include <hyprland/src/config/values/types/StringValue.hpp>
 #include <hyprland/src/config/values/types/GradientValue.hpp>
-#include <hyprland/src/config/shared/actions/ConfigActions.hpp>
+#include <hyprland/src/keybinds/Manager.hpp>
 
 #include <hyprland/src/config/lua/types/LuaConfigUtils.hpp>
 #include <hyprland/src/event/EventBus.hpp>
@@ -147,8 +147,8 @@ int dispatcherFactoryLua(lua_State* L, std::string_view name) {
     if (!DISPATCHER->isArgValid(arg))
         return luaL_error(L, "%s: invalid argument '%s', %s", DISPATCHER->name.data(), arg, DISPATCHER->invalidArgError.data());
 
-    const auto& ACTIONSTATE = Config::Actions::state();
-    if (ACTIONSTATE && ACTIONSTATE->m_bindInvocationDepth > 0) {
+    const auto* KB = Keybinds::mgr().get();
+    if (KB && KB->invocation().bindInvocationDepth > 0) {
         return runDispatcherNow(L, *DISPATCHER, arg);
     }
 

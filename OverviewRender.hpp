@@ -2,6 +2,7 @@
 
 #include "globals.hpp"
 #include <hyprland/src/helpers/math/CornerRadii.hpp>
+#include <hyprland/src/render/Context.hpp>
 
 namespace OverviewRender {
 

@@ -7,7 +7,7 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/config/ConfigManager.hpp>
-#include <hyprland/src/config/shared/actions/ConfigActions.hpp>
+#include <hyprland/src/actions/Actions.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/input/InputManager.hpp>
@@ -17,6 +17,7 @@
 #include <hyprland/src/input/trackpad/GestureTypes.hpp>
 #include <hyprutils/utils/ScopeGuard.hpp>
 #include <hyprland/src/input/trackpad/TrackpadGestures.hpp>
+#include <hyprland/src/keybinds/Manager.hpp>
 #include <hyprland/src/keybinds/Resolver.hpp>
 
 #include "globals.hpp"
@@ -44,7 +45,7 @@ typedef void (*origScheduleFrame)(void*, Aquamarine::IOutput::scheduleFrameReaso
 typedef void (*origSendFrameEventsToWorkspace)(void*, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&);
 typedef void (*origSurfaceFrame)(void*, const Time::steady_tp&);
 typedef void (*origMoveMouse)(void*, const Vector2D&);
-using origChangeWorkspace = Config::Actions::ActionResult (*)(PHLWORKSPACE, bool);
+using origChangeWorkspace = Actions::ActionResult (*)(PHLWORKSPACE, bool);
 
 static bool g_unloading = false;
 
@@ -130,7 +131,7 @@ static void warnNativeDragUnavailable();
 static void disableNativeDragHook();
 static void reconcileNativeDragHook();
 
-static Config::Actions::ActionResult hkChangeWorkspace(PHLWORKSPACE workspace, bool noFocus) {
+static Actions::ActionResult hkChangeWorkspace(PHLWORKSPACE workspace, bool noFocus) {
     if (workspace && !g_unloading) {
         const auto overviews = scrollOverviews();
         for (const auto& overview : overviews)
@@ -326,10 +327,11 @@ static std::vector<PHLMONITOR> overviewTargetMonitors(const std::string& target)
 }
 
 static SP<IOverview> dispatcherOverview() {
-    const auto& ACTIONSTATE       = Config::Actions::state();
-    const bool  FROMMOUSEAXISBIND = consumeOverviewMouseAxisBind(ACTIONSTATE ? ACTIONSTATE->m_timeLastMs : 0);
-    const bool  FROMMOUSEBIND     = ACTIONSTATE && ACTIONSTATE->m_bindInvocationDepth > 0 &&
-        ((ACTIONSTATE->m_lastCode == 0 && ACTIONSTATE->m_lastMouseCode != 0) || FROMMOUSEAXISBIND);
+    const auto* KB                = Keybinds::mgr().get();
+    const auto* ACTIONSTATE       = KB ? &KB->invocation() : nullptr;
+    const bool  FROMMOUSEAXISBIND = consumeOverviewMouseAxisBind(ACTIONSTATE ? ACTIONSTATE->timeLastMs : 0);
+    const bool  FROMMOUSEBIND     = ACTIONSTATE && ACTIONSTATE->bindInvocationDepth > 0 &&
+        ((ACTIONSTATE->lastCode == 0 && ACTIONSTATE->lastMouseCode != 0) || FROMMOUSEAXISBIND);
     if (FROMMOUSEBIND)
         return Input::mgr() ? scrollOverviewAt(Input::mgr()->getMouseCoordsInternal()) : SP<IOverview>{};
 
@@ -676,7 +678,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // rendering hooks inside hkChangeWorkspace, which still needs its original function.
     g_pScrollChangeWorkspaceHook = HyprlandAPI::createFunctionHook(
         SCROLLOVERVIEW_HANDLE,
-        findFnOrThrow("changeWorkspace", {"Config::Actions::changeWorkspace(Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, bool)"}),
+        findFnOrThrow("changeWorkspace", {"Actions::changeWorkspace(Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, bool)"}),
         rc<void*>(hkChangeWorkspace));
     if (!g_pScrollChangeWorkspaceHook || !g_pScrollChangeWorkspaceHook->hook()) {
         failNotif("Failed enabling workspace change hook");
