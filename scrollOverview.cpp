@@ -16,6 +16,7 @@
 #define private public
 #define protected public
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/output/Damage.hpp>
 #include <hyprland/src/render/SceneResources.hpp>
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
@@ -125,7 +126,7 @@ static void restoreActiveWorkspaceVisibility() {
             workspace->m_renderOffset->setValueAndWarp(Vector2D{});
         }
 
-        Render::renderer()->damageMonitor(monitor);
+        Monitor::Damage::monitor(monitor);
     }
 }
 
@@ -161,7 +162,7 @@ void removeOverview(IOverview* overview_) {
 
     if (PMONITOR) {
         PMONITOR->recheckSolitary();
-        Render::renderer()->damageMonitor(PMONITOR);
+        Monitor::Damage::monitor(PMONITOR);
     }
 }
 
@@ -4625,7 +4626,7 @@ void CScrollOverview::redrawAll(bool forcelowres) {
 
 void CScrollOverview::damage() {
     blockDamageReporting = true;
-    Render::renderer()->damageMonitor(pMonitor.lock());
+    Monitor::Damage::monitor(pMonitor.lock());
     blockDamageReporting = false;
 }
 

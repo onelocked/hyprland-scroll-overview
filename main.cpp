@@ -40,7 +40,7 @@ static CFunctionHook* g_pScrollChangeWorkspaceHook = nullptr;
 typedef void (*origRenderWorkspace)(void*, Render::CRenderContext&, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&, const CBox&);
 typedef void (*origAddDamageA)(void*, const CBox&);
 typedef void (*origAddDamageB)(void*, const pixman_region32_t*);
-typedef void (*origDamageSurface)(void*, SP<CWLSurfaceResource>, double, double, double);
+typedef void (*origDamageSurface)(SP<CWLSurfaceResource>, double, double, double);
 typedef void (*origScheduleFrame)(void*, Aquamarine::IOutput::scheduleFrameReason);
 typedef void (*origSendFrameEventsToWorkspace)(void*, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&);
 typedef void (*origSurfaceFrame)(void*, const Time::steady_tp&);
@@ -49,12 +49,33 @@ using origChangeWorkspace = Actions::ActionResult (*)(PHLWORKSPACE, bool);
 
 static bool g_unloading = false;
 
+// Hyprland's CustomEvent.cpp is dead-stripped from the executable, so its
+// out-of-line symbols are missing at plugin load time.
+namespace Event {
+    CCustomEvent::CCustomEvent(std::string name, std::vector<eType> argTypes) : m_name(std::move(name)), m_argTypes(std::move(argTypes)), m_event({}) {}
+    CCustomEvent::~CCustomEvent() = default;
+
+    std::expected<void, std::string> CCustomEvent::emit(const std::vector<ValidVariant>& args) {
+        if (args.size() != m_argTypes.size())
+            return std::unexpected(std::format("Too {} args, expected {}", args.size() > m_argTypes.size() ? "many" : "few", m_argTypes.size()));
+
+        for (size_t i = 0; i < args.size(); i++) {
+            const auto& arg = args[i];
+            if (arg.index() != m_argTypes[i])
+                return std::unexpected(std::format("Invalid type for arg {}", i));
+        }
+
+        m_event.emit(args);
+        return {};
+    }
+}
+
 // Custom event bus events exposed to Lua (hl.on).
-static SP<Event::CEventBus::CCustomEvent> g_overviewOpenedEvent;
-static SP<Event::CEventBus::CCustomEvent> g_overviewClosedEvent;
+static SP<Event::CCustomEvent> g_overviewOpenedEvent;
+static SP<Event::CCustomEvent> g_overviewClosedEvent;
 
 bool registerOverviewEvents() {
-    using CCustomEvent = Event::CEventBus::CCustomEvent;
+    using CCustomEvent = Event::CCustomEvent;
     using enum CCustomEvent::eType;
 
     if (g_overviewOpenedEvent)
@@ -95,7 +116,7 @@ static void reannounceOverviewEvents() {
         Event::bus()->m_events.pluginEventAdded.emit(g_overviewClosedEvent);
 }
 
-static void emitOverviewEvent(SP<Event::CEventBus::CCustomEvent>& event, PHLMONITOR monitor) {
+static void emitOverviewEvent(SP<Event::CCustomEvent>& event, PHLMONITOR monitor) {
     if (g_unloading || !event)
         return;
 
@@ -233,14 +254,14 @@ static void hkRenderWorkspace(void* thisptr, Render::CRenderContext& ctx, PHLMON
     }
 }
 
-static void hkDamageSurface(void* thisptr, SP<CWLSurfaceResource> surface, double x, double y, double scale) {
+static void hkDamageSurface(SP<CWLSurfaceResource> surface, double x, double y, double scale) {
     const bool HANDLED = scrollOverviews().empty() ||
         std::ranges::any_of(scrollOverviews(), [](const auto& overview) { return overview && overview->blockDamageReporting; }) ||
         std::ranges::all_of(scrollOverviews(), [&surface](const auto& overview) { return !overview || overview->shouldHandleSurfaceDamage(surface); });
     if (HANDLED) {
         const bool PREVDAMAGEFROMSURFACE = damageFromSurface;
         damageFromSurface                = !scrollOverviews().empty();
-        rc<origDamageSurface>(g_pScrollDamageSurfaceHook->m_original)(thisptr, surface, x, y, scale);
+        rc<origDamageSurface>(g_pScrollDamageSurfaceHook->m_original)(surface, x, y, scale);
         damageFromSurface = PREVDAMAGEFROMSURFACE;
     }
 }
@@ -651,7 +672,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_pScrollDamageSurfaceHook = HyprlandAPI::createFunctionHook(
         SCROLLOVERVIEW_HANDLE,
-        findFnOrThrow("damageSurface", {"CHyprRenderer::damageSurface(", "IHyprRenderer::damageSurface("}),
+        findFnOrThrow("_ZN7Monitor6Damage7surfaceEN9Hyprutils6Memory14CSharedPointerI18CWLSurfaceResourceEEddd", {""}),
         rc<void*>(hkDamageSurface));
 
     g_pScrollSendFrameEventsHook = HyprlandAPI::createFunctionHook(
